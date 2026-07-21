@@ -69,7 +69,7 @@ class ModelParameters:
     gen_variable_cost_per_kwh: float = 0.18   # fuel/variable cost per kWh
     gen_demand_floor: float = 0.05            # minimum demand_ratio before division
     gen_captive_markup_base: float = 1.0      # baseline markup multiplier
-    gen_captive_markup_slope: float = 0.8    # cartel greed: monopoly operators aggressively squeeze captive customers
+    gen_captive_markup_slope: float = 1.0    # cartel greed: monopoly operators aggressively squeeze captive customers
     gen_price_floor: float = 0.15             # minimum possible price USD/kWh
     gen_price_ceiling: float = 3.0            # maximum possible price USD/kWh
     gen_regulated_cap: float = 0.47           # MoEW official tariff cap (June 2026 circular: 41,973 LBP/kWh)
@@ -1162,8 +1162,6 @@ class LebanonElectricityModel:
         ax6.grid(True, alpha=0.3)
 
         fig.subplots_adjust(left=0.06, right=0.94, top=0.93, bottom=0.06, hspace=0.5, wspace=0.35)
-        if save_path:
-            plt.savefig(save_path, bbox_inches='tight', dpi=300)
         plt.show()
 
     def summary_statistics(self):
@@ -1217,8 +1215,8 @@ class LebanonElectricityModel:
         print("="*60)
 
 
-    @staticmethod
-    def run_sensitivity_analysis():
+    @classmethod
+    def run_sensitivity_analysis(cls):
         """
         One-At-a-Time (OAT) Sensitivity Analysis.
 
@@ -1233,7 +1231,7 @@ class LebanonElectricityModel:
         oat_params = {
             'gen_captive_markup_slope': {
                 'label': 'Cartel Greed\n(markup slope)',
-                'low': 0.4, 'baseline': 0.8, 'high': 1.2
+                'low': 0.7, 'baseline': 1.0, 'high': 1.3
             },
             'solar_eligibility_fraction': {
                 'label': 'Solar Eligibility\n(% of households)',
@@ -1256,47 +1254,61 @@ class LebanonElectricityModel:
         # Output metrics to measure
         output_metrics = {
             'energy_poverty': {'label': 'Energy Poverty Rate (%)', 'color_low': '#2ecc71', 'color_high': '#e74c3c'},
-            'solar_adoption': {'label': 'Solar Adoption Rate (%)', 'color_low': '#e74c3c', 'color_high': '#2ecc71'},
+            'solar_adoption': {'label': 'Solar Adoption Rate (%)', 'color_low': '#2ecc71', 'color_high': '#e74c3c'},
             'gen_price_peak': {'label': 'Generator Peak Price ($/kWh)', 'color_low': '#2ecc71', 'color_high': '#e74c3c'},
         }
 
-        # Run baseline first
-        print("\n" + "=" * 60)
-        print("  SENSITIVITY ANALYSIS (OAT)")
-        print("=" * 60)
-        print("\n  Running BASELINE...")
-        baseline_params = ModelParameters(n_days=365 * 6, n_households=500)
-        baseline_model = LebanonElectricityModel(params=baseline_params)
-        baseline_model.run(verbose=False)
+        # --- Configuration ---
+        N_RUNS = 5                # Runs per setting (averaged for stability)
+        SEEDS = [1, 2, 3, 4, 5]  # Fixed seeds for reproducibility
+        WINDOW = 90              # Days to average for energy poverty (last 3 months)
 
-        baseline_results = {
-            'energy_poverty': baseline_model.data['energy_poverty_rate'][-1] * 100,
-            'solar_adoption': sum(1 for h in baseline_model.households if h.has_solar) / len(baseline_model.households) * 100,
-            'gen_price_peak': max(baseline_model.data['gen_price']),
-        }
+        def extract_metrics(model):
+            """Extract output metrics from a completed model run."""
+            ep_series = [x * 100 for x in model.data['energy_poverty_rate']]
+            return {
+                'energy_poverty': np.mean(ep_series[-WINDOW:]),
+                'solar_adoption': sum(1 for h in model.households if h.has_solar) / len(model.households) * 100,
+                'gen_price_peak': max(model.data['gen_price']),
+            }
+
+        def run_averaged(label, extra_kwargs=None):
+            """Run N_RUNS simulations with fixed seeds and return averaged metrics."""
+            all_metrics = []
+            for seed in SEEDS:
+                np.random.seed(seed)
+                kwargs = {'n_days': 365 * 6, 'n_households': 500}
+                if extra_kwargs:
+                    kwargs.update(extra_kwargs)
+                params = ModelParameters(**kwargs)
+                model = LebanonElectricityModel(params=params)
+                model.run(verbose=False)
+                all_metrics.append(extract_metrics(model))
+            # Average across all runs
+            return {key: np.mean([m[key] for m in all_metrics]) for key in all_metrics[0]}
+
+        # Run baseline (averaged over N_RUNS)
+        print("\n" + "=" * 60)
+        print(f"  SENSITIVITY ANALYSIS (OAT) — {N_RUNS} runs per setting")
+        print("=" * 60)
+        print(f"\n  Running BASELINE ({N_RUNS} runs)...")
+        baseline_results = run_averaged("Baseline")
 
         print(f"  Baseline: Poverty={baseline_results['energy_poverty']:.1f}%, "
               f"Solar={baseline_results['solar_adoption']:.1f}%, "
               f"Peak Price=${baseline_results['gen_price_peak']:.3f}")
 
-        # Run OAT: vary each parameter at low and high
+        # Run OAT: vary each parameter at low and high (averaged)
         results = {}
         for param_name, param_config in oat_params.items():
             results[param_name] = {}
             for level in ['low', 'high']:
                 value = param_config[level]
-                print(f"  Running {param_name} = {value} ({level})...")
-
-                kwargs = {'n_days': 365 * 6, 'n_households': 500, param_name: value}
-                test_params = ModelParameters(**kwargs)
-                test_model = LebanonElectricityModel(params=test_params)
-                test_model.run(verbose=False)
-
-                results[param_name][level] = {
-                    'energy_poverty': test_model.data['energy_poverty_rate'][-1] * 100,
-                    'solar_adoption': sum(1 for h in test_model.households if h.has_solar) / len(test_model.households) * 100,
-                    'gen_price_peak': max(test_model.data['gen_price']),
-                }
+                print(f"  Running {param_name} = {value} ({level}, {N_RUNS} runs)...")
+                results[param_name][level] = run_averaged(
+                    f"{param_name}={value}",
+                    extra_kwargs={param_name: value}
+                )
 
         # Print results table
         print(f"\n  {'Parameter':<30s} {'Low':>10s} {'Baseline':>10s} {'High':>10s}")
