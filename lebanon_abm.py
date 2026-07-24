@@ -316,8 +316,7 @@ class EDL:
 class PrivateGenerator:
     """
     Neighborhood diesel generator - the informal market.
-    Fills the gap left by EDL. Price is set by local cartels and responds
-    to demand pressure (this is key for emergent dynamics).
+    Fills the gap left by EDL. Price is set by local cartels and responds to demand pressure.
     """
     def __init__(self, params: ModelParameters):
         self.name = "Generator"
@@ -339,7 +338,7 @@ class PrivateGenerator:
         
         This creates a vicious feedback loop:
           Rich leave for solar -> price goes up -> poor can't afford it ->
-          poor drop out -> even fewer subscribers -> price goes up MORE ->
+          poor drop out -> even fewer subscribers -> price goes up more ->
           middle class is squeezed hardest.
         """
         p = self.params
@@ -576,7 +575,7 @@ class Household:
         Key realistic constraints:
         - Low income: CANNOT adopt solar (no financing, no savings, no credit)
         - Lower-middle: Extremely unlikely (would need years of saving)
-        - Middle: Slow adoption (need ~2 years of savings, high friction)
+        - Middle: Slow adoption (high friction)
         - Upper-middle: Moderate adoption (can get financing)
         - High: Fast adoption (can pay cash)
 
@@ -692,7 +691,7 @@ class Household:
 
         1. EXTREME RATIONING (low income): At pain threshold, they slash
            consumption to survival-level. They keep the ishtirak because
-           it's communal. They ONLY fully drop out when the subscription
+           it's communal. They only fully drop out when the subscription
            eats more than extreme_burden of their income even at max rationing.
 
         2. SELF-RATIONING (lower-middle): At pain threshold, they downgrade
